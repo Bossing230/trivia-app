@@ -1,20 +1,29 @@
 <?php
 header("Access-Control-Allow-Origin: *");
 header("Content-Type: application/json; charset=UTF-8");
+ini_set('display_errors', 0);
 
-include_once 'config/Database.php';
-include_once 'models/Question.php';
+try {
+    require_once __DIR__ . '/config/Database.php';
+    require_once __DIR__ . '/models/Question.php';
 
-$database = new Database();
-$db = $database->getConnection();
-$question = new Question($db);
+    $database = new Database();
+    $db = $database->getConnection();
+    $question = new Question($db);
 
-// Fetch from OpenTDB
-$api_url = "https://opentdb.com/api.php?amount=10";
-$response = file_get_contents($api_url);
-$data = json_decode($response);
+    $api_url = "https://opentdb.com/api.php?amount=10";
+    $response = file_get_contents($api_url);
+    
+    if ($response === false) {
+        throw new Exception("Failed to fetch from OpenTDB. Check internet connection.");
+    }
+    
+    $data = json_decode($response);
 
-if($data->response_code == 0) {
+    if (!isset($data->response_code) || $data->response_code != 0) {
+        throw new Exception("OpenTDB returned an error or no questions available.");
+    }
+
     $inserted = 0;
     foreach($data->results as $item) {
         $question->category = $item->category;
@@ -28,15 +37,16 @@ if($data->response_code == 0) {
             $inserted++;
         }
     }
+    
     http_response_code(201);
     echo json_encode([
         "status" => "success", 
         "message" => "Synced $inserted questions from OpenTDB.",
-        "total_received" => count($data->results),
         "total_inserted" => $inserted
     ]);
-} else {
-    http_response_code(400);
-    echo json_encode(["status" => "error", "message" => "Failed to fetch from OpenTDB."]);
+    
+} catch (Exception $e) {
+    http_response_code(500);
+    echo json_encode(["status" => "error", "message" => $e->getMessage()]);
 }
 ?>
